@@ -18,8 +18,6 @@ class Sensitivity:
 
 def tail_percentage(settings):
     key = TAIL_SETTING['key']
-    if settings.keys() - {key}:
-        raise ValueError('存在未定义的换槽巡检参数')
     value = settings.get(key, TAIL_SETTING['default'])
     if (isinstance(value, bool) or not isinstance(value, (int, float))
             or not TAIL_SETTING['min'] <= value <= TAIL_SETTING['max'] or value != int(value)):

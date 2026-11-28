@@ -1,6 +1,7 @@
 import hashlib
 import json
 
+from .clustering import cluster_snapshot
 from .inputs import FEATURES, FIELDS, SPLITS
 from .revisit import build_revisit_rows
 from .thresholds import triage
@@ -56,13 +57,26 @@ SPLIT_LABELS = {
     'last_sample': '最晚取样',
     'snapshot_sha256': '分组快照 SHA-256',
 }
+CLUSTER_LABELS = {
+    'cluster_no': '合查簇号',
+    'change_ids': '同型换槽批次',
+    'change_count': '批次数',
+    'owner': '接单工位',
+    'primary_change': '主单批次',
+    'primary_strip': '主单控制条',
+    'bridge': '桥接批',
+    'accepted_by': '最早接单者',
+    'accepted_at': '接单时间',
+    'case_status': '合查单状态',
+}
 
 
-def build_report(groups, shift_scores, bands):
+def build_report(groups, shift_scores, bands, settings):
     strict, current, loose = bands
     ranked = sorted(groups['shift'], key=lambda row: (-shift_scores[row['id']], row['id']))
     scored = [score_row(row, rank, shift_scores, bands) for rank, row in enumerate(ranked, start=1)]
     revisit = build_revisit_rows(scored, groups['reference_fit'])
+    cluster = cluster_snapshot(groups['reference_fit'], scored, revisit, settings)
     calibration_count = len(groups['reference_cal'])
     hit_count = len(current.shift_hits)
     summaries = [sensitivity_row(band, current, len(scored)) for band in bands]
@@ -73,6 +87,7 @@ def build_report(groups, shift_scores, bands):
             f'当班 {len(scored)} 条控制条有 {hit_count} 条越阈。'
             f'严格档和宽松档分别越阈 {len(strict.shift_hits)} 条和 {len(loose.shift_hits)} 条，'
             f'回查单覆盖 {len(revisit)} 个换槽批次，含宽松档观察项。'
+            f'同型合查按欧氏距离 {cluster["distance_limit"]:g} 归出 {len(cluster["clusters"])} 簇。'
         ),
         'metrics': {
             '历史拟合条数': len(groups['reference_fit']),
@@ -80,15 +95,36 @@ def build_report(groups, shift_scores, bands):
             '当前分数阈值': round(current.cutoff, 6),
             '当班越阈条数': hit_count,
             '回查与观察批次': len(revisit),
+            '同型合查簇数': len(cluster['clusters']),
         },
         'tables': [
             table('revisit_queue', '换槽回查单', REVISIT_LABELS, revisit),
+            table('cluster_queue', '同型异常批合查单', CLUSTER_LABELS, cluster_table_rows(cluster)),
             table('shift_scores', '当班控制条分数', SHIFT_LABELS, scored),
             table('threshold_sensitivity', '阈值敏感性', SENSITIVITY_LABELS, summaries),
             table('reference_audit', '参考与当班分组快照', SPLIT_LABELS, split_audit(groups)),
         ],
+        'cluster_snapshot': cluster,
         'warnings': report_warnings(current, calibration_count, bands),
     }
+
+
+def cluster_table_rows(cluster):
+    return [
+        {
+            'cluster_no': group['cluster_no'],
+            'change_ids': '、'.join(group['change_ids']),
+            'change_count': len(group['change_ids']),
+            'owner': group['owner'],
+            'primary_change': group['primary_change'],
+            'primary_strip': group['primary_strip'],
+            'bridge': '',
+            'accepted_by': '',
+            'accepted_at': '',
+            'case_status': '待接单',
+        }
+        for group in cluster['clusters']
+    ]
 
 
 def score_row(row, rank, shift_scores, bands):

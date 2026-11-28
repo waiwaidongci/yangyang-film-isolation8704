@@ -39,6 +39,8 @@ def validate_settings(settings):
     checked = {}
     for key, parameter in parameters.items():
         value = settings.get(key, parameter['default'])
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{parameter['label']}须为数字")
         if not math.isfinite(value) or not parameter['min'] <= value <= parameter['max']:
             raise ValueError(f"{parameter['label']}超出范围")
         if parameter['step'] == 1 and value != int(value):
